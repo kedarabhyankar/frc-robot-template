@@ -50,7 +50,9 @@ team decides what's useful.
 To leave a block of code exactly as you wrote it (e.g. a hand-aligned table), put
 `// spotless:off` before it and `// spotless:on` after it.
 
-Emergency bypass: `git commit --no-verify`. CI will still check formatting.
+If Java isn't available (WPILib not installed, or `JAVA_HOME` not set) or Gradle can't run,
+the hook warns and lets the commit through, and CI still checks formatting. Emergency
+bypass: `git commit --no-verify`.
 
 ## Editor setup details
 

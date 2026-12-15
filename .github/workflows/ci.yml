@@ -9,8 +9,6 @@ jobs:
   build:
     name: Build, format check and analysis
     runs-on: ubuntu-latest
-    # WPILib's image has the 2026 JDK and roboRIO toolchain preinstalled.
-    container: wpilib/roborio-cross-ubuntu:2026-24.04
     env:
       SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
     steps:
@@ -18,12 +16,13 @@ jobs:
         with:
           fetch-depth: 0 # full history lets SonarQube attribute issues to commits
 
-      # Git refuses to work in a checkout owned by another user (the container runs as root).
-      - name: Mark checkout as safe
-        run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+      # WPILib 2026 uses Java 17. No roboRIO toolchain is needed to build Java robot code.
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
 
-      - name: Make gradlew executable
-        run: chmod +x gradlew
+      - uses: gradle/actions/setup-gradle@v4
 
       # The one hard gate: code must be formatted. Run `./gradlew spotlessApply` to fix.
       - name: Check formatting

@@ -13,7 +13,20 @@ if ! printf '%s\n' "$staged" | grep -qE '\.(java|gradle|md|yml)$|^\.(gitignore|g
     exit 0
 fi
 
-if ./gradlew --quiet spotlessCheck >/dev/null 2>&1; then
+# Without Java we can't run Spotless. Don't block the commit: CI still checks formatting.
+if [ -z "$JAVA_HOME" ] && ! java -version >/dev/null 2>&1; then
+    echo "pre-commit: no Java found, skipping the formatting check (CI will still run it)."
+    echo "            Install WPILib or set JAVA_HOME to its JDK to format on commit."
+    exit 0
+fi
+
+check_output=$(./gradlew --quiet spotlessCheck 2>&1) && exit 0
+
+# Only formatting problems block a commit. Any other Gradle failure (offline on first
+# run, broken build file, ...) is reported and the commit goes ahead.
+if ! printf '%s' "$check_output" | grep -q "format violations"; then
+    echo "pre-commit: could not run the formatting check, committing anyway. Gradle said:"
+    printf '%s\n' "$check_output" | tail -n 15
     exit 0
 fi
 
