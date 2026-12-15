@@ -40,7 +40,6 @@
     <exclude name="TooManyFields"/>
     <exclude name="DataClass"/>
     <!-- Constants classes are utility classes by design. -->
-    <exclude name="UseUtilityClass"/>
     <exclude name="ClassWithOnlyPrivateConstructorsShouldBeFinal"/>
   </rule>
 

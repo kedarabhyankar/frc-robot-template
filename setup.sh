@@ -10,8 +10,8 @@
 
 set -u
 
-FRC_YEAR=2026
-JAVA_MAJOR=17
+FRC_YEAR=2027
+JAVA_MAJOR=25
 PROJECT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PREFS_FILE="$PROJECT_DIR/.wpilib/wpilib_preferences.json"
 LOG_FILE="$PROJECT_DIR/build/setup.log"
@@ -135,11 +135,23 @@ case "$(uname -s)" in
     *) OS=other ;;
 esac
 
+# WPILib installs into a folder named for its version: "2027" for the release, or
+# something like "2027_beta1" before it. Collect every 2027 install, release first, then
+# newest pre-release.
 if [ "$OS" = windows ]; then
-    WPILIB_HOME="$(cygpath -u "${PUBLIC:-C:\\Users\\Public}" 2>/dev/null || echo /c/Users/Public)/wpilib/$FRC_YEAR"
+    WPILIB_ROOTS="$(cygpath -u "${PUBLIC:-C:\\Users\\Public}" 2>/dev/null || echo /c/Users/Public)/wpilib"
+elif [ "$OS" = linux ]; then
+    WPILIB_ROOTS="${XDG_DATA_HOME:-$HOME/.local/share}/wpilib $HOME/wpilib"
 else
-    WPILIB_HOME="$HOME/wpilib/$FRC_YEAR"
+    WPILIB_ROOTS="$HOME/wpilib"
 fi
+WPILIB_HOMES=""
+for root in $WPILIB_ROOTS; do
+    [ -d "$root/$FRC_YEAR" ] && WPILIB_HOMES="$WPILIB_HOMES $root/$FRC_YEAR"
+    for dir in $(ls -d "$root/${FRC_YEAR}"_* 2>/dev/null | sort -r); do
+        WPILIB_HOMES="$WPILIB_HOMES $dir"
+    done
+done
 
 banner
 printf '  Sets up this project on your computer: Java, git, team number,\n'
@@ -169,7 +181,9 @@ try_java_home() {
     done
 }
 
-try_java_home "$WPILIB_HOME/jdk" "WPILib $FRC_YEAR"
+for home in $WPILIB_HOMES; do
+    try_java_home "$home/jdk" "WPILib $(basename "$home")"
+done
 try_java_home "${JAVA_HOME:-}" "JAVA_HOME"
 if [ -z "$FOUND_JAVA_HOME" ] && command -v java >/dev/null 2>&1; then
     JAVA_ON_PATH="$(command -v java)"
@@ -260,8 +274,8 @@ fi
 # --------------------------------------------------------------------------
 step "Team number"
 
-CURRENT_TEAM="$(sed -n 's/.*"teamNumber"[[:space:]]*:[[:space:]]*\([0-9]*\).*/\1/p' "$PREFS_FILE" 2>/dev/null)"
-CURRENT_TEAM="${CURRENT_TEAM:-0}"
+CURRENT_TEAM="$(sed -n 's/.*"teamNumber"[[:space:]]*:[[:space:]]*\(-\{0,1\}[0-9]*\).*/\1/p' "$PREFS_FILE" 2>/dev/null)"
+case "${CURRENT_TEAM:-0}" in -*|0|"") CURRENT_TEAM=0 ;; esac
 
 if [ -n "$TEAM_ARG" ]; then
     TEAM="$TEAM_ARG"
@@ -278,7 +292,7 @@ elif ! printf '%s' "$TEAM" | grep -qE '^[0-9]{1,5}$'; then
 elif [ "$TEAM" = "$CURRENT_TEAM" ]; then
     ok "Team $TEAM"
 else
-    sed -i.bak "s/\"teamNumber\"[[:space:]]*:[[:space:]]*[0-9]*/\"teamNumber\": $TEAM/" "$PREFS_FILE" &&
+    sed -i.bak "s/\"teamNumber\"[[:space:]]*:[[:space:]]*-\{0,1\}[0-9]*/\"teamNumber\": $TEAM/" "$PREFS_FILE" &&
         rm -f "$PREFS_FILE.bak"
     ok "Team $TEAM (saved to .wpilib/wpilib_preferences.json, commit it for the whole team)"
 fi

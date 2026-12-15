@@ -6,7 +6,9 @@ out/
 
 # Simulation and logs
 simgui*.json
+*-window.json
 networktables.json
+logs/
 ctre_sim/
 *.wpilog
 *.hoot

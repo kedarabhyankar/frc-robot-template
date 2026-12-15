@@ -16,11 +16,11 @@ jobs:
         with:
           fetch-depth: 0 # full history lets SonarQube attribute issues to commits
 
-      # WPILib 2026 uses Java 17. No roboRIO toolchain is needed to build Java robot code.
+      # WPILib 2027 uses Java 25. No Systemcore toolchain is needed to build Java robot code.
       - uses: actions/setup-java@v5
         with:
           distribution: temurin
-          java-version: 17
+          java-version: 25
 
       - uses: gradle/actions/setup-gradle@v5
 

@@ -91,7 +91,8 @@ tasks.withType(JavaCompile).configureEach {
 // Static analysis (never fails the build)
 // ---------------------------------------------------------------------------
 pmd {
-    toolVersion = '7.9.0'
+    // Java 25 needs PMD 7.16 or newer.
+    toolVersion = '7.30.0'
     ignoreFailures = true
     consoleOutput = false
     ruleSets = []
@@ -109,6 +110,8 @@ tasks.withType(Pmd).configureEach {
 // keeping the everyday build/deploy loop fast.
 def runSpotBugs = isCI || requestedTasks.any { it in ['analyze', 'sonar'] || it.startsWith('spotbugs') }
 spotbugs {
+    // Pinned to a release that reads Java 25 class files.
+    toolVersion = '4.10.5'
     ignoreFailures = true
     excludeFilter = file("${rootDir}/config/spotbugs/exclude.xml")
 }
@@ -119,7 +122,10 @@ tasks.named('spotbugsMain') {
     reports.create('html') { required = true }
 }
 
-// Test coverage, consumed by SonarQube.
+// Test coverage, consumed by SonarQube. JaCoCo supports Java 25 from 0.8.14.
+jacoco {
+    toolVersion = '0.8.16'
+}
 tasks.named('test') { finalizedBy 'jacocoTestReport' }
 tasks.named('jacocoTestReport') {
     reports {

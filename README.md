@@ -1,8 +1,12 @@
 # FRC Robot Template
 
-A command-based Java robot project (WPILib 2026) with formatting, git hooks and
-static analysis already set up. Clone it, open it, build. You don't need to set
-anything else up.
+A Java robot project for WPILib 2027 and Systemcore (Java 25, Commands v3) with
+formatting, git hooks and static analysis already set up. Clone it, run the setup script,
+build. You don't need to set anything else up.
+
+> **WPILib 2027 is in pre-release.** This template is pinned to `2027.0.0-alpha-8`, the newest
+> build published so far. See [Moving to a newer 2027 build](#moving-to-a-newer-2027-build)
+> for the few lines to change when the beta or the final release comes out.
 
 ## Start a new project from this template
 
@@ -16,8 +20,8 @@ anything else up.
 
 ## Quick start
 
-1. Install [WPILib 2026](https://docs.wpilib.org/en/stable/docs/zero-to-robot/step-2/wpilib-setup.html).
-   It provides JDK 17 and the VS Code extension.
+1. Install WPILib 2027 from the [WPILib releases page](https://github.com/wpilibsuite/allwpilib/releases)
+   (pick the same version as the template, see above). It provides JDK 25 and the VS Code extension.
 2. Clone this repo and run the setup script from its folder (on Windows, run it in Git Bash,
    which comes with Git for Windows):
 
@@ -38,10 +42,29 @@ anything else up.
 | Task | Command |
 | --- | --- |
 | Build (also formats your code) | `./gradlew build` |
-| Deploy to the robot | `./gradlew deploy` |
+| Deploy to Systemcore | `./gradlew deploy` |
 | Simulate | `./gradlew simulateJava` |
 | Format now | `./gradlew spotlessApply` |
 | Full analysis report | `./gradlew analyze` |
+
+## Project layout
+
+The robot code follows WPILib's 2027 Commands v3 template:
+
+| Path | What goes there |
+| --- | --- |
+| `src/main/java/frc/robot/Robot.java` | Creates the mechanisms and controllers, runs the scheduler |
+| `src/main/java/frc/robot/mechanisms/` | One class per mechanism (drivetrain, intake, ...), with command factory methods |
+| `src/main/java/frc/robot/ExampleTeleop.java` | Op modes: classes annotated `@Teleop` or `@Autonomous`. Each one shows up on the Driver Station. |
+| `src/main/java/frc/robot/constants/` | Ports, IDs and tuning numbers |
+| `src/main/deploy/` | Files copied to `/home/systemcore/deploy` on the robot |
+| `vendordeps/` | Vendor libraries (`CommandsV3.json` is WPILib's command library) |
+
+**Deploys write as little as possible to Systemcore's storage.** Your code and each library
+deploy as separate files, and files that haven't changed are skipped. A normal deploy
+writes only your own small jar; libraries are rewritten only when their version changes.
+Keep `deleteOldFiles = false` in `build.gradle` for the same reason. If you log data on the
+robot, write the logs to a USB drive rather than the internal storage.
 
 ## How the guardrails work
 
@@ -107,11 +130,25 @@ For a shared dashboard with history and pull request comments, pick one:
 
 Run it locally with `SONAR_TOKEN=... ./gradlew sonar`.
 
-## Yearly upgrade
+## Moving to a newer 2027 build
 
-The WPILib-specific parts are `build.gradle` (the GradleRIO version and deploy
-block), `settings.gradle` (`frcYear`), `gradle/wrapper/gradle-wrapper.properties`,
-`.wpilib/wpilib_preferences.json` and `vendordeps/`. The quality tooling lives
-separately in `gradle/quality.gradle` and carries over unchanged. Run the WPILib
-*Import a WPILib 2027 Gradle project* command (or copy those files from a fresh 2027
-template) and keep `apply from: 'gradle/quality.gradle'` plus the extra plugin lines.
+WPILib's beta and final release change a few names, so when you switch versions:
+
+1. `build.gradle`: set the `org.wpilib.GradleRIO` version (for example `2027.0.0-beta-1`). From
+   beta 1 on, also change `getTargetTypeClass('SystemCore')` to `getTargetTypeClass('Systemcore')`.
+2. `vendordeps/CommandsV3.json`: replace it with the copy from the new WPILib install
+   (`~/wpilib/<version>/vendordeps/`) or from the matching
+   [allwpilib release tag](https://github.com/wpilibsuite/allwpilib/tree/main/commandsv3). Don't edit
+   the year by hand: GradleRIO checks it, and an edited file breaks at runtime.
+3. `.wpilib/wpilib_preferences.json`: set `projectYear` to the same value as `wpilibYear` in that
+   vendordep file (for example `2027_beta1`).
+4. Update every other vendor library (REV, CTRE, ...) to the version built for the new WPILib.
+5. If WPILib's release notes name a new Gradle version, update `distributionUrl` in
+   `gradle/wrapper/gradle-wrapper.properties`.
+
+Then run `./gradlew build`. `settings.gradle` and `setup.sh` already find any WPILib 2027
+install, so they don't need changes. The quality tooling in `gradle/quality.gradle` carries
+over unchanged.
+
+For a later season, do the same with that year's WPILib template: keep
+`apply from: 'gradle/quality.gradle'` and the extra plugin lines in `build.gradle`.

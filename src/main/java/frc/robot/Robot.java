@@ -1,42 +1,27 @@
 package frc.robot;
 
-import edu.wpi.first.wpilibj.TimedRobot;
-import edu.wpi.first.wpilibj2.command.Command;
-import edu.wpi.first.wpilibj2.command.CommandScheduler;
+import frc.robot.constants.DriverConstants;
+import frc.robot.mechanisms.ExampleMechanism;
+import org.wpilib.command3.Scheduler;
+import org.wpilib.command3.button.CommandGamepad;
+import org.wpilib.framework.OpModeRobot;
 
 /**
- * Runs the command scheduler. Robot-specific wiring belongs in {@link RobotContainer}, not here.
+ * Owns the robot's mechanisms and controllers and runs the command scheduler.
+ *
+ * <p>What the robot does in each mode lives in op modes: classes in this package annotated
+ * {@code @Teleop} or {@code @Autonomous} (see {@link ExampleTeleop} and {@link ExampleAuto}). The
+ * driver picks one on the Driver Station, and it gets this robot passed in.
  */
-public class Robot extends TimedRobot {
-  private final RobotContainer robotContainer;
-  private Command autonomousCommand;
+public class Robot extends OpModeRobot {
+  final ExampleMechanism exampleMechanism = new ExampleMechanism();
+  final CommandGamepad driverController =
+      new CommandGamepad(DriverConstants.DRIVER_CONTROLLER_PORT);
 
-  public Robot() {
-    robotContainer = new RobotContainer();
-  }
+  public Robot() {}
 
   @Override
   public void robotPeriodic() {
-    CommandScheduler.getInstance().run();
-  }
-
-  @Override
-  public void autonomousInit() {
-    autonomousCommand = robotContainer.getAutonomousCommand();
-    if (autonomousCommand != null) {
-      CommandScheduler.getInstance().schedule(autonomousCommand);
-    }
-  }
-
-  @Override
-  public void teleopInit() {
-    if (autonomousCommand != null) {
-      autonomousCommand.cancel();
-    }
-  }
-
-  @Override
-  public void testInit() {
-    CommandScheduler.getInstance().cancelAll();
+    Scheduler.getDefault().run();
   }
 }

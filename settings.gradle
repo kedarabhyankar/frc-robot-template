@@ -2,27 +2,38 @@ import org.gradle.internal.os.OperatingSystem
 
 pluginManagement {
     repositories {
-        mavenLocal()
-        gradlePluginPortal()
-        String frcYear = '2026'
-        File frcHome
-        if (OperatingSystem.current().isWindows()) {
+        // WPILib installs an offline Maven repo in a folder named for its version
+        // ("2027", or "2027_beta1" during the beta). Use the newest 2027 install found,
+        // so this file doesn't need editing when WPILib updates. Without a WPILib
+        // install, everything downloads from the Gradle Plugin Portal instead.
+        String wpilibYear = '2027'
+        File homeRoot
+        def os = OperatingSystem.current()
+        if (os.isWindows()) {
             String publicFolder = System.getenv('PUBLIC')
             if (publicFolder == null) {
                 publicFolder = "C:\\Users\\Public"
             }
-            def homeRoot = new File(publicFolder, "wpilib")
-            frcHome = new File(homeRoot, frcYear)
+            homeRoot = new File(publicFolder, "wpilib")
+        } else if (os.isLinux()) {
+            String xdgDataHome = System.getenv('XDG_DATA_HOME')
+            if (xdgDataHome == null || xdgDataHome.trim().isEmpty() || !new File(xdgDataHome).isAbsolute()) {
+                xdgDataHome = new File(System.getProperty("user.home"), ".local/share").getPath()
+            }
+            homeRoot = new File(xdgDataHome, "wpilib")
         } else {
-            def userFolder = System.getProperty("user.home")
-            def homeRoot = new File(userFolder, "wpilib")
-            frcHome = new File(homeRoot, frcYear)
+            homeRoot = new File(System.getProperty("user.home"), "wpilib")
         }
-        def frcHomeMaven = new File(frcHome, 'maven')
+        def installs = (homeRoot.listFiles() ?: [] as File[])
+            .findAll { it.isDirectory() && it.name.startsWith(wpilibYear) }
+            .sort { it.name }
+        File wpilibHome = installs.find { it.name == wpilibYear } ?: (installs ? installs.last() : new File(homeRoot, wpilibYear))
         maven {
-            name = 'frcHome'
-            url = frcHomeMaven
+            name = 'wpilibHome'
+            url = new File(wpilibHome, 'maven')
         }
+        mavenLocal()
+        gradlePluginPortal()
     }
 }
 
