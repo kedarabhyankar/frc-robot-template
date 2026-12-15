@@ -370,3 +370,4 @@ printf '    %-28s %s\n' "./gradlew deploy" "deploy to the robot"
 printf '    %-28s %s\n' "./gradlew simulateJava" "run the simulator"
 printf '    %-28s %s\n' "./gradlew analyze" "code-quality reports"
 printf '\n'
+printf '  %sMade with ❤️  by Kedar Abhyankar%s\n\n' "$DIM" "$RESET"
