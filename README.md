@@ -8,15 +8,22 @@ anything else up.
 
 1. Install [WPILib 2026](https://docs.wpilib.org/en/stable/docs/zero-to-robot/step-2/wpilib-setup.html).
    It provides JDK 17 and the VS Code extension.
-2. Set your team number in `.wpilib/wpilib_preferences.json`.
+2. Clone this repo and run the setup script from its folder (on Windows, run it in Git Bash,
+   which comes with Git for Windows):
+
+   ```bash
+   ./setup.sh
+   ```
+
+   It finds the WPILib JDK (and offers to set `JAVA_HOME` for you), sets your git name
+   and email if they're missing, asks for the team number, installs the git hook,
+   installs the recommended VS Code extensions, and runs the first build. It's safe to
+   run again any time. `./setup.sh --help` lists the non-interactive options.
 3. Open the folder:
-   - **VS Code** (the WPILib one): accept the recommended extensions when prompted.
+   - **VS Code** (the WPILib one): accept the recommended extensions if it offers any.
    - **IntelliJ**: *Open* the folder. IntelliJ imports it as a Gradle project. Set the
-     Gradle JVM to the WPILib JDK (*Settings > Build Tools > Gradle > Gradle JVM* →
-     `~/wpilib/2026/jdk`, or `C:\Users\Public\wpilib\2026\jdk`). Install the suggested
-     plugins when IntelliJ offers them.
-4. Build once: `./gradlew build` (Windows: `gradlew.bat build`). The first build also
-   installs the git hooks.
+     Gradle JVM to the WPILib JDK (*Settings > Build Tools > Gradle > Gradle JVM*). The
+     setup script prints the exact path. Install the suggested plugins when IntelliJ offers them.
 
 | Task | Command |
 | --- | --- |
