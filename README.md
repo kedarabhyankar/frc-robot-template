@@ -4,6 +4,16 @@ A command-based Java robot project (WPILib 2026) with formatting, git hooks and
 static analysis already set up. Clone it, open it, build. You don't need to set
 anything else up.
 
+## Start a new project from this template
+
+1. On GitHub, click **Use this template → Create a new repository**. You get your own copy
+   with no history from this one, and CI is already on.
+2. Clone your new repo and follow the quick start below.
+3. Make it yours: change `rootProject.name` in `settings.gradle` and the title of this
+   README. If you use SonarQube, set the keys in `gradle.properties`.
+4. Optional: in your repo's *Settings → Branches*, add a rule for `main` that requires the
+   **Build, format check and analysis** check, so unformatted code can't be merged.
+
 ## Quick start
 
 1. Install [WPILib 2026](https://docs.wpilib.org/en/stable/docs/zero-to-robot/step-2/wpilib-setup.html).
