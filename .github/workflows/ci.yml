@@ -12,17 +12,17 @@ jobs:
     env:
       SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           fetch-depth: 0 # full history lets SonarQube attribute issues to commits
 
       # WPILib 2026 uses Java 17. No roboRIO toolchain is needed to build Java robot code.
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: 17
 
-      - uses: gradle/actions/setup-gradle@v4
+      - uses: gradle/actions/setup-gradle@v5
 
       # The one hard gate: code must be formatted. Run `./gradlew spotlessApply` to fix.
       - name: Check formatting
@@ -34,7 +34,7 @@ jobs:
 
       - name: Upload analysis reports
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v5
         with:
           name: reports
           path: build/reports/
