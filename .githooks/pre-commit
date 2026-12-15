@@ -1,0 +1,55 @@
+#!/bin/sh
+# Formatting gate. This is the only thing that can block a commit.
+#
+# If formatting is off, the hook fixes it with Spotless and adds the fixed files to
+# your commit for you. It only stops the commit when a file is partially staged
+# (you used `git add -p`), because re-adding it would sweep in changes you chose
+# to leave out. Skip in an emergency with: git commit --no-verify
+
+cd "$(git rev-parse --show-toplevel)" || exit 1
+
+staged=$(git diff --cached --name-only --diff-filter=ACMR)
+if ! printf '%s\n' "$staged" | grep -qE '\.(java|gradle|md|yml)$|^\.(gitignore|gitattributes|editorconfig)$|^\.githooks/'; then
+    exit 0
+fi
+
+if ./gradlew --quiet spotlessCheck >/dev/null 2>&1; then
+    exit 0
+fi
+
+# Files that have unstaged edits on top of what is staged.
+partial=$(git diff --name-only)
+before=""
+for f in $partial; do
+    [ -f "$f" ] && before="$before $f:$(git hash-object "$f")"
+done
+
+echo "pre-commit: formatting with Spotless..."
+if ! ./gradlew --quiet spotlessApply; then
+    echo "pre-commit: Spotless could not format the code (is there a syntax error?)."
+    exit 1
+fi
+
+blocked=""
+for f in $staged; do
+    [ -f "$f" ] || continue
+    case " $partial " in
+        *" $f "*)
+            case "$before" in
+                *" $f:$(git hash-object "$f")"*) ;;     # partially staged but untouched by Spotless
+                *) blocked="$blocked $f" ;;
+            esac
+            ;;
+        *) git add -- "$f" ;;
+    esac
+done
+
+if [ -n "$blocked" ]; then
+    echo "pre-commit: Spotless reformatted files you only partially staged:"
+    for f in $blocked; do echo "    $f"; done
+    echo "Review the changes, stage them (git add -p), and commit again."
+    exit 1
+fi
+
+echo "pre-commit: formatting fixed and added to this commit."
+exit 0

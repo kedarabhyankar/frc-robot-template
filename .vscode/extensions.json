@@ -1,0 +1,8 @@
+{
+  "recommendations": [
+    "wpilibsuite.vscode-wpilib",
+    "vscjava.vscode-java-pack",
+    "SonarSource.sonarlint-vscode",
+    "EditorConfig.EditorConfig"
+  ]
+}

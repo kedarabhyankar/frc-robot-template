@@ -1,0 +1,48 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  build:
+    name: Build, format check and analysis
+    runs-on: ubuntu-latest
+    # WPILib's image has the 2026 JDK and roboRIO toolchain preinstalled.
+    container: wpilib/roborio-cross-ubuntu:2026-24.04
+    env:
+      SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # full history lets SonarQube attribute issues to commits
+
+      # Git refuses to work in a checkout owned by another user (the container runs as root).
+      - name: Mark checkout as safe
+        run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+
+      - name: Make gradlew executable
+        run: chmod +x gradlew
+
+      # The one hard gate: code must be formatted. Run `./gradlew spotlessApply` to fix.
+      - name: Check formatting
+        run: ./gradlew spotlessCheck
+
+      # Compiles, runs tests, PMD and SpotBugs. Analysis findings never fail this step.
+      - name: Build and analyze
+        run: ./gradlew build analyze
+
+      - name: Upload analysis reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: reports
+          path: build/reports/
+
+      # Runs only once you add a SONAR_TOKEN repository secret (see README).
+      - name: SonarQube
+        if: env.SONAR_TOKEN != ''
+        env:
+          SONAR_HOST_URL: ${{ vars.SONAR_HOST_URL || 'https://sonarcloud.io' }}
+        run: ./gradlew sonar

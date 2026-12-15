@@ -1,0 +1,55 @@
+<?xml version="1.0"?>
+<!--
+  PMD rules for robot code. Starts from PMD's best-practice, error-prone, design and
+  performance categories and turns off rules that fight normal WPILib style.
+  Disable a rule here when the team agrees it is noise; suppress one occurrence with
+  @SuppressWarnings("PMD.RuleName") and a comment saying why.
+-->
+<ruleset name="FRC robot rules"
+    xmlns="http://pmd.sourceforge.net/ruleset/2.0.0"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://pmd.sourceforge.net/ruleset/2.0.0 https://pmd.sourceforge.io/ruleset_2_0_0.xsd">
+  <description>Rules for FRC robot code.</description>
+
+  <rule ref="category/java/bestpractices.xml">
+    <!-- Printing to the console is normal on a robot (it lands in the Driver Station log). -->
+    <exclude name="SystemPrintln"/>
+    <exclude name="GuardLogStatement"/>
+    <!-- JUnit style preferences, not bugs. -->
+    <exclude name="UnitTestAssertionsShouldIncludeMessage"/>
+    <exclude name="UnitTestContainsTooManyAsserts"/>
+  </rule>
+
+  <rule ref="category/java/errorprone.xml">
+    <!-- Robot code is full of tuned numbers; they belong in Constants, but this rule flags every literal. -->
+    <exclude name="AvoidLiteralsInIfCondition"/>
+    <!-- Serializable is irrelevant on a robot. -->
+    <exclude name="MissingSerialVersionUID"/>
+    <!-- Main.java in the WPILib template is intentionally minimal. -->
+    <exclude name="UseProperClassLoader"/>
+    <!-- Flags Constants.java, which intentionally holds only nested constant classes. -->
+    <exclude name="MissingStaticMethodInNonInstantiatableClass"/>
+  </rule>
+
+  <rule ref="category/java/design.xml">
+    <!-- These measure "how much does this class know"; RobotContainer is supposed to know everything. -->
+    <exclude name="LawOfDemeter"/>
+    <exclude name="LoosePackageCoupling"/>
+    <exclude name="CouplingBetweenObjects"/>
+    <exclude name="ExcessiveImports"/>
+    <exclude name="TooManyFields"/>
+    <exclude name="DataClass"/>
+    <!-- Constants classes are utility classes by design. -->
+    <exclude name="UseUtilityClass"/>
+    <exclude name="ClassWithOnlyPrivateConstructorsShouldBeFinal"/>
+  </rule>
+
+  <rule ref="category/java/performance.xml">
+    <!-- Creating objects in loops is fine at 50 Hz for the sizes we deal with. -->
+    <exclude name="AvoidInstantiatingObjectsInLoops"/>
+  </rule>
+
+  <rule ref="category/java/multithreading.xml">
+    <exclude name="DoNotUseThreads"/>
+  </rule>
+</ruleset>

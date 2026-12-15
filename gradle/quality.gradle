@@ -1,0 +1,161 @@
+// Code-quality tooling for the robot project.
+//
+// The philosophy: formatting is the ONLY thing that can block you, and even that
+// is fixed for you automatically on a local build. Everything else (compiler
+// warnings, PMD, SpotBugs, SonarQube) is advice: it reports, it never fails a build.
+//
+//   ./gradlew build           compile, auto-format, run tests, quick PMD pass
+//   ./gradlew spotlessApply   format everything now
+//   ./gradlew analyze         full static analysis (PMD + SpotBugs + coverage), HTML reports
+//   ./gradlew sonar           push analysis to SonarQube (needs SONAR_TOKEN, see README)
+
+def isCI = System.getenv('CI') != null
+def requestedTasks = gradle.startParameter.taskNames.collect { it.tokenize(':').last() }
+
+// ---------------------------------------------------------------------------
+// Formatting (Spotless + google-java-format)
+// ---------------------------------------------------------------------------
+spotless {
+    // On a dev machine `build` formats your code instead of complaining about it.
+    // CI and the git pre-commit hook are where an unformatted file is rejected.
+    enforceCheck = isCI
+
+    java {
+        target 'src/**/*.java'
+        // Version is picked by Spotless to match the JDK running Gradle.
+        googleJavaFormat()
+        // Use `// spotless:off` and `// spotless:on` around code you want left alone
+        // (e.g. a hand-aligned lookup table).
+        toggleOffOn()
+        trimTrailingWhitespace()
+        endWithNewline()
+    }
+
+    groovyGradle {
+        target '*.gradle', 'gradle/*.gradle'
+        leadingTabsToSpaces(4)
+        trimTrailingWhitespace()
+        endWithNewline()
+    }
+
+    format 'misc', {
+        target '*.md', '.gitignore', '.gitattributes', '.editorconfig', '.githooks/*', '.github/**/*.yml'
+        leadingTabsToSpaces(4)
+        trimTrailingWhitespace()
+        endWithNewline()
+    }
+}
+
+if (!isCI) {
+    // Format after a successful compile, so a syntax error shows up as a compiler
+    // error and not as a confusing formatter error.
+    tasks.named('classes') { dependsOn 'spotlessApply' }
+    tasks.matching { it.name.startsWith('spotless') }.configureEach {
+        mustRunAfter 'compileJava'
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Git hooks: installed automatically on the first build, nothing to remember.
+// ---------------------------------------------------------------------------
+def hooksDir = '.githooks'
+tasks.register('installGitHooks') {
+    group = 'git hooks'
+    description = "Points git at the shared hooks in ${hooksDir}/."
+    def gitDir = file('.git')
+    def hooks = file(hooksDir)
+    onlyIf { gitDir.exists() && hooks.isDirectory() && !isCI }
+    doLast {
+        hooks.listFiles().each { it.setExecutable(true) }
+        def current = providers.exec {
+            commandLine 'git', 'config', '--get', 'core.hooksPath'
+            ignoreExitValue = true
+        }.standardOutput.asText.get().trim()
+        if (current != hooksDir) {
+            providers.exec { commandLine 'git', 'config', 'core.hooksPath', hooksDir }.result.get()
+            logger.lifecycle("Git hooks installed from ${hooksDir}/")
+        }
+    }
+}
+tasks.named('compileJava') { dependsOn 'installGitHooks' }
+
+// ---------------------------------------------------------------------------
+// Compiler warnings: free, fast, and they show up right in the IDE.
+// (classfile is off: it only reports annotations missing from WPILib's own jars.)
+// ---------------------------------------------------------------------------
+tasks.withType(JavaCompile).configureEach {
+    options.compilerArgs += ['-Xlint:all', '-Xlint:-serial', '-Xlint:-processing', '-Xlint:-classfile']
+}
+
+// ---------------------------------------------------------------------------
+// Static analysis (never fails the build)
+// ---------------------------------------------------------------------------
+pmd {
+    toolVersion = '7.9.0'
+    ignoreFailures = true
+    consoleOutput = false
+    ruleSets = []
+    ruleSetFiles = files("${rootDir}/config/pmd/ruleset.xml")
+}
+tasks.named('pmdTest') { enabled = false }
+tasks.withType(Pmd).configureEach {
+    reports {
+        xml.required = true
+        html.required = true
+    }
+}
+
+// SpotBugs is thorough but slower, so it only runs for `analyze`, `sonar` and CI,
+// keeping the everyday build/deploy loop fast.
+def runSpotBugs = isCI || requestedTasks.any { it in ['analyze', 'sonar'] || it.startsWith('spotbugs') }
+spotbugs {
+    ignoreFailures = true
+    excludeFilter = file("${rootDir}/config/spotbugs/exclude.xml")
+}
+tasks.named('spotbugsTest') { enabled = false }
+tasks.named('spotbugsMain') {
+    onlyIf { runSpotBugs }
+    reports.create('xml') { required = true }
+    reports.create('html') { required = true }
+}
+
+// Test coverage, consumed by SonarQube.
+tasks.named('test') { finalizedBy 'jacocoTestReport' }
+tasks.named('jacocoTestReport') {
+    reports {
+        xml.required = true
+        html.required = true
+    }
+}
+
+tasks.register('analyze') {
+    group = 'verification'
+    description = 'Runs PMD, SpotBugs and test coverage. Reports land in build/reports/.'
+    dependsOn 'pmdMain', 'spotbugsMain', 'jacocoTestReport'
+    doLast {
+        logger.lifecycle('''
+Analysis reports:
+  PMD:      build/reports/pmd/main.html
+  SpotBugs: build/reports/spotbugs/main.html
+  Coverage: build/reports/jacoco/test/html/index.html''')
+    }
+}
+
+// ---------------------------------------------------------------------------
+// SonarQube. Works with SonarQube Cloud (free for public repos) or a self-hosted
+// SonarQube Community Build. The scanner reads SONAR_TOKEN and SONAR_HOST_URL
+// from the environment; project key and organization come from gradle.properties.
+// ---------------------------------------------------------------------------
+sonar {
+    properties {
+        property 'sonar.projectKey', providers.gradleProperty('sonarProjectKey').get()
+        def org = providers.gradleProperty('sonarOrganization').getOrElse('')
+        if (org) {
+            property 'sonar.organization', org
+        }
+        property 'sonar.java.pmd.reportPaths', 'build/reports/pmd/main.xml'
+        property 'sonar.java.spotbugs.reportPaths', 'build/reports/spotbugs/main.xml'
+        property 'sonar.coverage.jacoco.xmlReportPaths', 'build/reports/jacoco/test/jacocoTestReport.xml'
+    }
+}
+tasks.named('sonar') { dependsOn 'analyze' }

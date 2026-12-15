@@ -1,0 +1,19 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "Format code (Spotless)",
+      "type": "shell",
+      "command": "./gradlew spotlessApply",
+      "windows": { "command": ".\\gradlew.bat spotlessApply" },
+      "problemMatcher": []
+    },
+    {
+      "label": "Static analysis report",
+      "type": "shell",
+      "command": "./gradlew analyze",
+      "windows": { "command": ".\\gradlew.bat analyze" },
+      "problemMatcher": []
+    }
+  ]
+}

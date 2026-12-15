@@ -1,0 +1,11 @@
+# Normalize line endings so Windows and macOS teammates produce identical diffs
+# (and Spotless sees the same files everywhere).
+* text=auto eol=lf
+*.bat text eol=crlf
+*.cmd text eol=crlf
+gradlew text eol=lf
+.githooks/* text eol=lf
+
+*.jar binary
+*.png binary
+*.jpg binary

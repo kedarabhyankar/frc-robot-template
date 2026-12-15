@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  SpotBugs findings that are noise in WPILib command-based code.
+  See https://spotbugs.readthedocs.io/en/latest/filter.html
+-->
+<FindBugsFilter>
+  <!-- Subsystems are shared by design: commands hold references to them. -->
+  <Match>
+    <Bug pattern="EI_EXPOSE_REP,EI_EXPOSE_REP2"/>
+  </Match>
+  <!-- WPILib constructs hardware in constructors and registers `this` with the scheduler. -->
+  <Match>
+    <Bug pattern="MC_OVERRIDABLE_METHOD_CALL_IN_CONSTRUCTOR,CT_CONSTRUCTOR_THROW"/>
+  </Match>
+  <!-- Fields that are only read by Shuffleboard/NetworkTables or logging via reflection. -->
+  <Match>
+    <Bug pattern="URF_UNREAD_FIELD"/>
+  </Match>
+</FindBugsFilter>

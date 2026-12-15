@@ -1,0 +1,40 @@
+# Gradle
+.gradle/
+build/
+bin/
+out/
+
+# Simulation and logs
+simgui*.json
+networktables.json
+ctre_sim/
+*.wpilog
+*.hoot
+
+# IntelliJ: share only the project settings that help everyone
+.idea/*
+!.idea/externalDependencies.xml
+!.idea/google-java-format.xml
+*.iml
+*.ipr
+*.iws
+
+# VS Code: share settings, tasks and recommended extensions
+.vscode/*
+!.vscode/settings.json
+!.vscode/tasks.json
+!.vscode/launch.json
+!.vscode/extensions.json
+
+# Eclipse / Java language server metadata (VS Code creates these)
+.classpath
+.project
+.settings/
+.factorypath
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Local secrets
+.env
