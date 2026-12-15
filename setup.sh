@@ -5,20 +5,29 @@
 #   ./setup.sh --yes           accept every default (useful for scripts)
 #   ./setup.sh --team 1234     set the team number without asking
 #   ./setup.sh --skip-build    don't run the first Gradle build
+#   ./setup.sh --install-wpilib            download and run the WPILib installer
+#   ./setup.sh --wpilib-version 2027.0.0-beta-1   pick the WPILib version to install
 #
 # Works on macOS, Linux and Windows (Git Bash, which comes with Git for Windows).
 
 set -u
 
-FRC_YEAR=2027
 JAVA_MAJOR=25
 PROJECT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# The WPILib version this project builds with, read from build.gradle (e.g. 2027.0.0-alpha-8).
+PROJECT_WPILIB_VERSION="$(sed -n 's/.*"org\.wpilib\.GradleRIO" version "\([^"]*\)".*/\1/p' "$PROJECT_DIR/build.gradle" 2>/dev/null)"
+FRC_YEAR="${PROJECT_WPILIB_VERSION%%.*}"
+FRC_YEAR="${FRC_YEAR:-2027}"
+RELEASES_API="https://api.github.com/repos/wpilibsuite/allwpilib/releases"
+RELEASES_PAGE="https://github.com/wpilibsuite/allwpilib/releases"
 PREFS_FILE="$PROJECT_DIR/.wpilib/wpilib_preferences.json"
 LOG_FILE="$PROJECT_DIR/build/setup.log"
 
 ASSUME_YES=0
 SKIP_BUILD=0
 TEAM_ARG=""
+INSTALL_WPILIB=0
+WPILIB_VERSION_ARG=""
 
 # --------------------------------------------------------------------------
 # Terminal UI helpers
@@ -117,7 +126,10 @@ while [ $# -gt 0 ]; do
         --skip-build) SKIP_BUILD=1 ;;
         --team) TEAM_ARG="${2:-}"; shift ;;
         --team=*) TEAM_ARG="${1#--team=}" ;;
-        -h|--help) sed -n '2,10p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+        --install-wpilib) INSTALL_WPILIB=1 ;;
+        --wpilib-version) WPILIB_VERSION_ARG="${2:-}"; INSTALL_WPILIB=1; shift ;;
+        --wpilib-version=*) WPILIB_VERSION_ARG="${1#--wpilib-version=}"; INSTALL_WPILIB=1 ;;
+        -h|--help) sed -n '2,12p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
         *) fail "Unknown option: $1 (try --help)"; exit 2 ;;
     esac
     shift
@@ -145,13 +157,215 @@ elif [ "$OS" = linux ]; then
 else
     WPILIB_ROOTS="$HOME/wpilib"
 fi
-WPILIB_HOMES=""
-for root in $WPILIB_ROOTS; do
-    [ -d "$root/$FRC_YEAR" ] && WPILIB_HOMES="$WPILIB_HOMES $root/$FRC_YEAR"
-    for dir in $(ls -d "$root/${FRC_YEAR}"_* 2>/dev/null | sort -r); do
-        WPILIB_HOMES="$WPILIB_HOMES $dir"
+find_wpilib_homes() {
+    WPILIB_HOMES=""
+    local root dir
+    for root in $WPILIB_ROOTS; do
+        [ -d "$root/$FRC_YEAR" ] && WPILIB_HOMES="$WPILIB_HOMES $root/$FRC_YEAR"
+        for dir in $(ls -d "$root/${FRC_YEAR}"_* 2>/dev/null | sort -r); do
+            WPILIB_HOMES="$WPILIB_HOMES $dir"
+        done
     done
-done
+}
+
+# --------------------------------------------------------------------------
+# WPILib installer: pick a version, download, verify, run
+# --------------------------------------------------------------------------
+fetch() { curl -fsSL --retry 2 -H "Accept: application/vnd.github+json" "$1"; }
+
+# Prints "<tag> <prerelease>" for this season's releases, newest first.
+list_releases() {
+    fetch "$RELEASES_API?per_page=50" |
+        grep -oE '"(tag_name|prerelease)": ?("[^"]*"|true|false)' |
+        sed -E 's/"tag_name": ?"([^"]*)"/T \1/; s/"prerelease": ?(true|false)/P \1/' |
+        awk '$1 == "T" { tag = $2 } $1 == "P" { print tag, $2 }' |
+        grep "^v$FRC_YEAR\."
+}
+
+# Regex for this computer's installer file name in the release notes.
+installer_pattern() {
+    case "$OS" in
+        mac)
+            if [ "$(uname -m)" = arm64 ]; then echo 'WPILib_macOS-Arm64-[^)/" ]*\.dmg'
+            else echo 'WPILib_macOS-Intel-[^)/" ]*\.dmg'; fi ;;
+        linux)
+            case "$(uname -m)" in
+                aarch64|arm64) echo 'WPILib_Linux-Arm64-[^)/" ]*\.tar\.gz' ;;
+                *) echo 'WPILib_Linux-(x64-)?[0-9][^)/" ]*\.tar\.gz' ;;
+            esac ;;
+        windows)
+            if [ "${PROCESSOR_ARCHITECTURE:-}" = ARM64 ]; then echo 'WPILib_Windows-Arm64-[^)/" ]*\.iso'
+            else echo 'WPILib_Windows-(x64-)?[0-9][^)/" ]*\.iso'; fi ;;
+    esac
+}
+
+sha256_of() {
+    if command -v sha256sum >/dev/null 2>&1; then sha256sum "$1" | cut -d' ' -f1
+    else shasum -a 256 "$1" | cut -d' ' -f1; fi
+}
+
+human_size() { awk -v b="${1:-0}" 'BEGIN { if (b > 0) printf "%.1f GB", b / 1073741824; else printf "unknown size" }'; }
+
+# Sets CHOSEN_TAG: the newest stable release for this season, or the user's pick of the
+# pre-releases when there isn't one yet.
+choose_wpilib_version() {
+    CHOSEN_TAG=""
+    if [ -n "$WPILIB_VERSION_ARG" ]; then
+        CHOSEN_TAG="v${WPILIB_VERSION_ARG#v}"
+        return 0
+    fi
+    local releases stable
+    releases="$(list_releases)"
+    if [ -z "$releases" ]; then
+        fail "Couldn't get the list of WPILib releases from GitHub."
+        info "Download the installer yourself: $RELEASES_PAGE"
+        return 1
+    fi
+    stable="$(printf '%s\n' "$releases" | awk '$2 == "false" { print $1; exit }')"
+    if [ -n "$stable" ]; then
+        ok "Newest stable WPILib $FRC_YEAR: ${stable#v}"
+        CHOSEN_TAG="$stable"
+        return 0
+    fi
+
+    info "There's no stable WPILib $FRC_YEAR yet. Pre-releases available:"
+    local tags=() tag i=0 default=1 marker
+    while read -r tag _; do
+        tags+=("$tag")
+    done <<EOF
+$(printf '%s\n' "$releases" | head -n 8)
+EOF
+    for tag in "${tags[@]}"; do
+        i=$((i + 1))
+        marker=""
+        if [ "${tag#v}" = "$PROJECT_WPILIB_VERSION" ]; then
+            marker=" ${GREEN}← this project builds with it${RESET}"
+            default=$i
+        fi
+        printf '      %s%d)%s %s%s\n' "$BOLD" "$i" "$RESET" "${tag#v}" "$marker"
+    done
+    local pick
+    while :; do
+        pick="$(ask "Which version? (1-${#tags[@]})" "$default")"
+        if printf '%s' "$pick" | grep -qE '^[0-9]+$' && [ "$pick" -ge 1 ] && [ "$pick" -le "${#tags[@]}" ]; then
+            break
+        fi
+        printf '    %sEnter a number from 1 to %d.%s\n' "$RED" "${#tags[@]}" "$RESET" >/dev/tty
+    done
+    CHOSEN_TAG="${tags[$((pick - 1))]}"
+}
+
+# Opens the installer and waits for the user to finish it.
+run_installer() {
+    local file="$1"
+    case "$OS" in
+        mac)
+            if ! xcode-select -p >/dev/null 2>&1; then
+                warn "The WPILib installer needs the Xcode Command Line Tools."
+                if confirm "Install them now? (opens Apple's installer)" Y; then
+                    xcode-select --install >/dev/null 2>&1
+                    ask "Press Enter once the Command Line Tools have finished installing" "" >/dev/null
+                fi
+            fi
+            local mount app
+            mount="$(hdiutil attach -nobrowse "$file" | awk -F'\t' '/\/Volumes\// { print $NF }' | tail -n 1)"
+            app="$(ls -d "$mount"/*.app 2>/dev/null | head -n 1)"
+            if [ -z "$app" ]; then
+                fail "Couldn't find the installer app in $file"
+                return 1
+            fi
+            info "The WPILib installer is open. Finish it there, then come back here."
+            open -W "$app"
+            hdiutil detach "$mount" -quiet 2>/dev/null
+            ;;
+        linux)
+            local dir="${file%.tar.gz}" exe
+            mkdir -p "$dir"
+            run_with_spinner "Unpacking" tar -xzf "$file" -C "$dir" || { fail "Couldn't unpack $file"; return 1; }
+            exe="$(find "$dir" -maxdepth 3 -type f -name 'WPILibInstaller*' -perm -u+x | head -n 1)"
+            if [ -z "$exe" ]; then
+                fail "Couldn't find WPILibInstaller in $dir"
+                return 1
+            fi
+            info "The WPILib installer is open. Finish it there, then come back here."
+            "$exe" >/dev/null 2>&1
+            ;;
+        windows)
+            local winfile drive
+            winfile="$(cygpath -w "$file")"
+            drive="$(powershell.exe -NoProfile -Command "(Mount-DiskImage -ImagePath '$winfile' -PassThru | Get-Volume).DriveLetter" | tr -d '\r')"
+            if [ -z "$drive" ]; then
+                fail "Couldn't open $winfile. Double-click it in File Explorer and run WPILibInstaller.exe."
+                return 1
+            fi
+            info "The WPILib installer is open. Finish it there, then come back here."
+            powershell.exe -NoProfile -Command "Start-Process -Wait '${drive}:\WPILibInstaller.exe'"
+            powershell.exe -NoProfile -Command "Dismount-DiskImage -ImagePath '$winfile'" >/dev/null 2>&1
+            ;;
+        *)
+            fail "This script can't install WPILib on this system. Download it from $RELEASES_PAGE"
+            return 1
+            ;;
+    esac
+}
+
+install_wpilib() {
+    if ! command -v curl >/dev/null 2>&1; then
+        fail "curl is needed to download WPILib. Download it yourself: $RELEASES_PAGE"
+        return 1
+    fi
+    choose_wpilib_version || return 1
+    local version="${CHOSEN_TAG#v}" notes pattern url file sha size dest dir
+    notes="$(fetch "$RELEASES_API/tags/$CHOSEN_TAG")"
+    if [ -z "$notes" ]; then
+        fail "WPILib $version wasn't found. See $RELEASES_PAGE for the versions that exist."
+        return 1
+    fi
+    pattern="$(installer_pattern)"
+    url="$(printf '%s' "$notes" | grep -oE "https://packages\.wpilib\.workers\.dev/installer/[^)\" ]*$pattern" | head -n 1)"
+    if [ -z "$url" ]; then
+        fail "WPILib $version has no installer for this computer."
+        return 1
+    fi
+    file="${url##*/}"
+    sha="$(printf '%s' "$notes" | grep -oE '[0-9a-f]{64} +WPILib_[^\\" ]+' | grep -F "$file" | head -n 1 | cut -d' ' -f1)"
+    size="$(curl -sIL "$url" | tr -d '\r' | awk 'tolower($1) == "content-length:" { n = $2 } END { print n }')"
+
+    if [ "$version" != "$PROJECT_WPILIB_VERSION" ]; then
+        warn "This project builds with WPILib $PROJECT_WPILIB_VERSION; you're installing $version. See \"Moving to a newer $FRC_YEAR build\" in the README."
+    fi
+
+    dir="$HOME/Downloads"
+    [ -d "$dir" ] || dir="$HOME"
+    dest="$dir/$file"
+    if [ -f "$dest" ] && { { [ -n "$sha" ] && [ "$(sha256_of "$dest")" = "$sha" ]; } ||
+        { [ -z "$sha" ] && [ -n "$size" ] && [ "$(wc -c <"$dest" | tr -d ' ')" = "$size" ]; }; }; then
+        ok "Already downloaded: $dest"
+    else
+        if ! confirm "Download WPILib $version ($(human_size "$size")) to $dir?" Y; then
+            info "Skipped. Install WPILib $version from $RELEASES_PAGE, then run ./setup.sh again."
+            return 1
+        fi
+        if ! curl -fL -C - --retry 3 --progress-bar -o "$dest" "$url"; then
+            info "Trying WPILib's mirror..."
+            curl -fL -C - --retry 3 --progress-bar -o "$dest" \
+                "https://frcmaven.wpi.edu/artifactory/installer/${url#https://packages.wpilib.workers.dev/installer/}" ||
+                { fail "Download failed. Run ./setup.sh again to resume it."; return 1; }
+        fi
+        if [ -n "$sha" ]; then
+            run_with_spinner "Checking the download" sha256_of "$dest"
+            if [ "$(tail -n 1 "$LOG_FILE")" != "$sha" ]; then
+                rm -f "$dest"
+                fail "The download is damaged (checksum mismatch) and was deleted. Run ./setup.sh again."
+                return 1
+            fi
+            ok "Downloaded and verified $file"
+        else
+            warn "WPILib $version doesn't publish a checksum for $file, so the download wasn't verified."
+        fi
+    fi
+    run_installer "$dest"
+}
 
 banner
 printf '  Sets up this project on your computer: Java, git, team number,\n'
@@ -160,7 +374,7 @@ printf '  git hooks, and the first build. Safe to run again any time.\n'
 # --------------------------------------------------------------------------
 # 1. Java
 # --------------------------------------------------------------------------
-step "Java $JAVA_MAJOR"
+step "WPILib $FRC_YEAR and Java $JAVA_MAJOR"
 
 java_major() { # prints the major version of the java binary given
     "$1" -version 2>&1 | sed -n 's/.*version "\([0-9]*\).*/\1/p' | head -n 1
@@ -181,32 +395,54 @@ try_java_home() {
     done
 }
 
-for home in $WPILIB_HOMES; do
-    try_java_home "$home/jdk" "WPILib $(basename "$home")"
-done
-try_java_home "${JAVA_HOME:-}" "JAVA_HOME"
-if [ -z "$FOUND_JAVA_HOME" ] && command -v java >/dev/null 2>&1; then
-    JAVA_ON_PATH="$(command -v java)"
-    if [ "$(java_major "$JAVA_ON_PATH")" = "$JAVA_MAJOR" ]; then
-        # Resolve symlinks like /usr/bin/java to the real JDK folder.
-        if [ "$OS" = mac ] && [ -x /usr/libexec/java_home ]; then
-            try_java_home "$(/usr/libexec/java_home -v "$JAVA_MAJOR" 2>/dev/null)" "PATH"
-        else
-            REAL="$(readlink -f "$JAVA_ON_PATH" 2>/dev/null || echo "$JAVA_ON_PATH")"
-            try_java_home "${REAL%/bin/java*}" "PATH"
+detect_java() {
+    FOUND_JAVA_HOME=""
+    FOUND_FROM=""
+    find_wpilib_homes
+    local home java_on_path real
+    for home in $WPILIB_HOMES; do
+        try_java_home "$home/jdk" "WPILib $(basename "$home")"
+    done
+    try_java_home "${JAVA_HOME:-}" "JAVA_HOME"
+    if [ -z "$FOUND_JAVA_HOME" ] && command -v java >/dev/null 2>&1; then
+        java_on_path="$(command -v java)"
+        if [ "$(java_major "$java_on_path")" = "$JAVA_MAJOR" ]; then
+            # Resolve symlinks like /usr/bin/java to the real JDK folder.
+            if [ "$OS" = mac ] && [ -x /usr/libexec/java_home ]; then
+                try_java_home "$(/usr/libexec/java_home -v "$JAVA_MAJOR" 2>/dev/null)" "PATH"
+            else
+                real="$(readlink -f "$java_on_path" 2>/dev/null || echo "$java_on_path")"
+                try_java_home "${real%/bin/java*}" "PATH"
+            fi
         fi
     fi
-fi
-if [ -z "$FOUND_JAVA_HOME" ] && [ "$OS" = mac ] && [ -x /usr/libexec/java_home ]; then
-    try_java_home "$(/usr/libexec/java_home -v "$JAVA_MAJOR" 2>/dev/null)" "installed JDKs"
-fi
+    if [ -z "$FOUND_JAVA_HOME" ] && [ "$OS" = mac ] && [ -x /usr/libexec/java_home ]; then
+        try_java_home "$(/usr/libexec/java_home -v "$JAVA_MAJOR" 2>/dev/null)" "installed JDKs"
+    fi
+}
 
-if [ -z "$FOUND_JAVA_HOME" ]; then
-    fail "No Java $JAVA_MAJOR found."
-    printf '\n    Install WPILib %s, which includes the right JDK and VS Code:\n' "$FRC_YEAR"
-    printf '    %shttps://docs.wpilib.org/en/stable/docs/zero-to-robot/step-2/wpilib-setup.html%s\n' "$BOLD" "$RESET"
-    printf '\n    Then run %s./setup.sh%s again.\n\n' "$BOLD" "$RESET"
-    exit 1
+detect_java
+
+if [ "$INSTALL_WPILIB" = 1 ] || [ -z "$FOUND_JAVA_HOME" ]; then
+    if [ -z "$FOUND_JAVA_HOME" ]; then
+        fail "No Java $JAVA_MAJOR found. WPILib $FRC_YEAR includes it, along with VS Code and the tools."
+    fi
+    if [ "$INSTALL_WPILIB" = 1 ] || { [ "$ASSUME_YES" = 0 ] && confirm "Download and install WPILib $FRC_YEAR now?" Y; }; then
+        install_wpilib || exit 1
+        detect_java
+        if [ -z "$FOUND_JAVA_HOME" ]; then
+            ask "Press Enter once the WPILib installer has finished" "" >/dev/null
+            detect_java
+        fi
+        if [ -z "$FOUND_JAVA_HOME" ]; then
+            fail "Still no Java $JAVA_MAJOR. If the installer didn't finish, run ./setup.sh again."
+            exit 1
+        fi
+    elif [ -z "$FOUND_JAVA_HOME" ]; then
+        printf '\n    Install WPILib %s yourself from %s%s%s\n' "$FRC_YEAR" "$BOLD" "$RELEASES_PAGE" "$RESET"
+        printf '    or run %s./setup.sh --install-wpilib%s. Then run %s./setup.sh%s again.\n\n' "$BOLD" "$RESET" "$BOLD" "$RESET"
+        exit 1
+    fi
 fi
 
 export JAVA_HOME="$FOUND_JAVA_HOME"

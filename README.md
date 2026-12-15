@@ -29,6 +29,12 @@ build. You don't need to set anything else up.
    ./setup.sh
    ```
 
+   If WPILib isn't installed, it offers to download and run the installer: the newest stable
+   release for the project's year, or, before one exists, a pre-release you pick from a list
+   (the version this project builds with is the default). The download is checked against
+   WPILib's published SHA256 hash. `./setup.sh --install-wpilib` does this even when WPILib is
+   already installed.
+
    It finds the WPILib JDK (and offers to set `JAVA_HOME` for you), sets your git name
    and email if they're missing, asks for the team number, installs the git hook,
    installs the recommended VS Code extensions, and runs the first build. It's safe to
